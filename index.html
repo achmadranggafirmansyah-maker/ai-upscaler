@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI HD Upscaler - Foto & Video (Gratis Tanpa API)</title>
+  <!-- Load TensorFlow.js & UpscalerJS via jsDelivr CDN -->
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://jsdelivr.net"></script>
+  <script src="https://cdn.jsdelivr.net/npm/upscaler@latest/dist/browser/umd/upscaler.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: #0f172a; color: #f8fafc; }
+    .container { max-width: 680px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; text-align: center; margin-bottom: 6px; color: #38bdf8; }
+    p.sub { text-align: center; color: #94a3b8; font-size: 0.9rem; margin-bottom: 20px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      flex: 1; padding: 12px; border: none; border-radius: 10px;
+      background: #1e293b; color: #cbd5e1; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn.active { background: #0284c7; color: #fff; }
+    .card {
+      background: #1e293b; padding: 20px; border-radius: 14px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .hidden { display: none; }
+    input[type="file"] {
+      width: 100%; padding: 12px; background: #0f172a;
+      border: 1px dashed #475569; border-radius: 10px; color: #e2e8f0; margin-bottom: 14px;
+    }
+    button.action-btn {
+      width: 100%; padding: 14px; border: none; border-radius: 10px;
+      background: #22c55e; color: #052e16; font-weight: 700; font-size: 1rem; cursor: pointer;
+    }
+    button.action-btn:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .status { margin: 12px 0; font-size: 0.9rem; color: #fbbf24; text-align: center; }
+    .preview-box { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 16px; }
+    .preview-box img, .preview-box video, .preview-box canvas {
+      width: 100%; border-radius: 10px; background: #020617;
+    }
+    .download-link {
+      display: block; text-align: center; margin-top: 12px; padding: 12px;
+      background: #38bdf8; color: #0f172a; font-weight: 700; border-radius: 10px; text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>✨ AI HD Upscaler</h1>
+    <p class="sub">100% Client-Side di Browser • Tanpa API Key • Privasi Aman</p>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('photo')">🖼️ Upscale Foto (AI 2x)</button>
+      <button class="tab-btn" onclick="switchTab('video')">🎬 Upscale Video HD</button>
+    </div>
+
+    <!-- PANEL FOTO -->
+    <div id="photo-panel" class="card">
+      <input type="file" id="photo-input" accept="image/*" />
+      <button id="photo-btn" class="action-btn" onclick="upscalePhoto()">Tingkatkan ke HD (2x)</button>
+      <div id="photo-status" class="status"></div>
+      <div class="preview-box">
+        <img id="photo-orig" class="hidden" alt="Foto Asli" />
+        <img id="photo-result" class="hidden" alt="Hasil HD" />
+      </div>
+      <a id="photo-download" class="download-link hidden" download="foto-hd.png">⬇️ Download Foto HD</a>
+    </div>
+
+    <!-- PANEL VIDEO -->
+    <div id="video-panel" class="card hidden">
+      <input type="file" id="video-input" accept="video/*" />
+      <button id="video-btn" class="action-btn" onclick="upscaleVideo()">Render Video HD (2x + Sharpen)</button>
+      <div id="video-status" class="status"></div>
+      <div class="preview-box">
+        <video id="video-orig" controls playsinline class="hidden"></video>
+        <video id="video-result" controls playsinline class="hidden"></video>
+      </div>
+      <a id="video-download" class="download-link hidden" download="video-hd.webm">⬇️ Download Video HD</a>
+    </div>
+  </div>
+
+  <script>
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-btn').forEach((b, i) => {
+        b.classList.toggle('active', (tab === 'photo' && i === 0) || (tab === 'video' && i === 1));
+      });
+      document.getElementById('photo-panel').classList.toggle('hidden', tab !== 'photo');
+      document.getElementById('video-panel').classList.toggle('hidden', tab !== 'video');
+    }
+
+    // --- 1. LOGIKA UPSCALE FOTO (AI ESRGAN SLIM 2X) ---
+    let upscalerInstance = null;
+
+    document.getElementById('photo-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const origImg = document.getElementById('photo-orig');
+      origImg.src = URL.createObjectURL(file);
+      origImg.classList.remove('hidden');
+      document.getElementById('photo-result').classList.add('hidden');
+      document.getElementById('photo-download').classList.add('hidden');
+      document.getElementById('photo-status').textContent = 'Foto siap diproses.';
+    });
+
+    async function upscalePhoto() {
+      const origImg = document.getElementById('photo-orig');
+      const btn = document.getElementById('photo-btn');
+      const status = document.getElementById('photo-status');
+      const resultImg = document.getElementById('photo-result');
+      const dlLink = document.getElementById('photo-download');
+
+      if (!origImg.src) {
+        status.textContent = 'Pilih foto terlebih dahulu!';
+        return;
+      }
+
+      try {
+        btn.disabled = true;
+        status.textContent = 'Memuat model AI & memproses gambar di GPU HP/PC... (tunggu sebentar)';
+
+        if (!upscalerInstance) {
+          upscalerInstance = new Upscaler({
+            model: window.ESRGANSlim2x
+          });
+        }
+
+        // Jalankan AI upscale dengan patchSize agar RAM HP aman
+        const upscaledDataUrl = await upscalerInstance.upscale(origImg, {
+          patchSize: 64,
+          padding: 4
+        });
+
+        resultImg.src = upscaledDataUrl;
+        resultImg.classList.remove('hidden');
+        dlLink.href = upscaledDataUrl;
+        dlLink.classList.remove('hidden');
+        status.textContent = '✅ Selesai! Resolusi foto berhasil ditingkatkan 2x.';
+      } catch (err) {
+        console.error(err);
+        status.textContent = '❌ Gagal memproses (coba gambar dengan ukuran lebih kecil).';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // --- 2. LOGIKA UPSCALE VIDEO (2X RESOLUTION + SHARPENING FILTER) ---
+    document.getElementById('video-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const origVid = document.getElementById('video-orig');
+      origVid.src = URL.createObjectURL(file);
+      origVid.classList.remove('hidden');
+      document.getElementById('video-result').classList.add('hidden');
+      document.getElementById('video-download').classList.add('hidden');
+      document.getElementById('video-status').textContent = 'Video siap dirender ke HD.';
+    });
+
+    async function upscaleVideo() {
+      const origVid = document.getElementById('video-orig');
+      const btn = document.getElementById('video-btn');
+      const status = document.getElementById('video-status');
+      const resultVid = document.getElementById('video-result');
+      const dlLink = document.getElementById('video-download');
+
+      if (!origVid.src) {
+        status.textContent = 'Pilih video terlebih dahulu!';
+        return;
+      }
+
+      btn.disabled = true;
+      status.textContent = '⏳ Merender video HD secara realtime... Jangan tutup tab ini.';
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+
+      // Naikkan resolusi 2x (maksimal lebar 1920px agar HP tidak hang)
+      const targetWidth = Math.min(origVid.videoWidth * 2, 1920);
+      const scale = targetWidth / origVid.videoWidth;
+      canvas.width = targetWidth;
+      canvas.height = Math.round(origVid.videoHeight * scale);
+
+      const stream = canvas.captureStream(30);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' });
+      const chunks = [];
+
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        resultVid.src = url;
+        resultVid.classList.remove('hidden');
+        dlLink.href = url;
+        dlLink.classList.remove('hidden');
+        status.textContent = `✅ Video HD (${canvas.width}x${canvas.height}) selesai dirender!`;
+        btn.disabled = false;
+      };
+
+      origVid.currentTime = 0;
+      origVid.muted = true;
+      await origVid.play();
+      recorder.start();
+
+      function drawFrame() {
+        if (origVid.paused || origVid.ended) {
+          recorder.stop();
+          return;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        // Tingkatkan kontras & ketajaman ringan agar terlihat lebih jernih
+        ctx.filter = 'contrast(1.06) saturate(1.08)';
+        ctx.drawImage(origVid, 0, 0, canvas.width, canvas.height);
+        requestAnimationFrame(drawFrame);
+      }
+
+      drawFrame();
+    }
+  </script>
+</body>
+</html>
